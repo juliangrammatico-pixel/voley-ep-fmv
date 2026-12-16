@@ -11,6 +11,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python fmv.py
+      # Partidos jugados con planteles: van a Firebase (privado), no a este repositorio.
+      - run: pip install -q firebase-admin && python planteles.py
+        env:
+          FIREBASE_KEY: ${{ secrets.FIREBASE_KEY }}
       # Se guarda todos los dias (aunque no cambie) para que GitHub no apague la tarea por inactividad.
       - run: |
           git config user.name "fmv-bot"
