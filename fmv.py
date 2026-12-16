@@ -71,3 +71,38 @@ for t in leer("https://metrovoley.com.ar/clubs/491/teams")["teams"]:
 with open("equipos.json", "w", encoding="utf-8") as f:
     json.dump({"actualizado": salida["actualizado"], "columnas": COLS + ["nosotros"], "equipos": equipos}, f, ensure_ascii=False, indent=1)
 print(len(equipos), "equipos")
+
+# ---------- tabla general de inferiores (todas las categorías juntas, la que cuenta para ascenso/descenso) ----------
+torneos = []
+for n in (1, 2, 3):
+    try:
+        torneos += leer(f"https://metrovoley.com.ar/tournaments?page={n}")["tournaments"]
+    except Exception:
+        break
+generales = []
+for t in [t for t in torneos if t.get("categoryName") == "Inferiores"]:
+    base = f"https://metrovoley.com.ar/tournaments/{t['id']}/standings"
+    for st in leer(base).get("stages") or []:
+        q = leer(f"{base}?stage={st['id']}&category=all")
+        grupos = q.get("allGroupStandings") or [
+            {"id": gr["id"], "name": gr.get("name"), "standings": q.get("standings")} for gr in st.get("groups") or []][:1]
+        for g in grupos:
+            filas = g.get("standings")
+            if filas is None:  # la FMV no manda todas las regiones juntas: se pide cada una
+                filas = leer(f"{base}?stage={st['id']}&group={g['id']}&category=all").get("standings")
+            filas = filas or []
+            if not any("Estudiantil Porte" in (r.get("clubName") or "") for r in filas):
+                continue
+            generales.append({
+                "ram": t.get("genderName") or "", "niv": t.get("divisionName") or "",
+                "etapa": st.get("name") or "", "grupo": g.get("name") or "",
+                "filas": [[r.get("position"), r.get("teamName"), r.get("teamLetter"), r.get("played"), r.get("won"),
+                           r.get("lost"), r.get("setsWon"), r.get("setsLost"), r.get("points"),
+                           "Estudiantil Porte" in (r.get("clubName") or "")] for r in filas],
+            })
+with open("equipos.json", encoding="utf-8") as f:
+    todo = json.load(f)
+todo["generales"] = generales
+with open("equipos.json", "w", encoding="utf-8") as f:
+    json.dump(todo, f, ensure_ascii=False, indent=1)
+print(len(generales), "tablas generales")
