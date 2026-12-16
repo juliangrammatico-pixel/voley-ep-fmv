@@ -67,7 +67,10 @@ def fila(p):
         for s in p.get("sets") or [] if s.get("countsForResult", True)
     )
     sexo = p.get("tournamentGenre") or ""
-    pl = leer(f"https://metrovoley.com.ar/matches/{p['id']}/players")
+    try:
+        pl = leer(f"https://metrovoley.com.ar/matches/{p['id']}/players")
+    except urllib.error.HTTPError:  # partido sin planilla de jugadores
+        pl = {}
     roster = pl.get("homeRoster" if local else "awayRoster") or []
     ro = [[indice(r, sexo), r.get("jersey"), int(bool(r.get("isLibero"))), int(bool(r.get("isCaptain")))] for r in roster]
     y, m, d = p["scheduledAt"][:10].split("-")
@@ -89,7 +92,10 @@ D["matches"] = nuevos + D["matches"]
 
 # 2) partidos y sets jugados de cada jugadora que apareció en un partido nuevo
 for fid in a_refrescar:
-    met = leer(f"https://metrovoley.com.ar/players/{fid}").get("metrics") or {}
+    try:
+        met = leer(f"https://metrovoley.com.ar/players/{fid}").get("metrics") or {}
+    except urllib.error.HTTPError:  # algunas jugadoras no tienen página pública
+        continue
     j = jugadores[por_fid[fid]]
     j[4], j[5] = met.get("matchesPlayed", j[4]), met.get("setsPlayed", j[5])
 
