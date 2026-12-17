@@ -8,6 +8,7 @@ import json
 import os
 import re
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
@@ -17,9 +18,18 @@ from firebase_admin import credentials, firestore
 
 
 def leer(url):
-    time.sleep(1)  # la FMV pide 1 segundo entre pedidos (robots.txt)
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    s = urllib.request.urlopen(req, timeout=30).read().decode("utf-8")
+    for intento in range(4):  # la FMV a veces tarda o corta: reintenta antes de rendirse
+        time.sleep(1 + 5 * intento)  # la FMV pide 1 segundo entre pedidos (robots.txt)
+        try:
+            s = urllib.request.urlopen(req, timeout=60).read().decode("utf-8")
+            break
+        except urllib.error.HTTPError as e:
+            if e.code == 404 or intento == 3:
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if intento == 3:
+                raise
     m = re.search(r'data-page="([^"]*)"', s)
     if not m:
         raise SystemExit("La FMV cambio la pagina: no encuentro data-page")
@@ -69,8 +79,12 @@ def fila(p):
     sexo = p.get("tournamentGenre") or ""
     try:
         pl = leer(f"https://metrovoley.com.ar/matches/{p['id']}/players")
-    except urllib.error.HTTPError:  # partido sin planilla de jugadores
-        pl = {}
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            return None  # la FMV no respondió: el partido se agrega mañana
+        pl = {}  # partido sin planilla de jugadores
+    except Exception:
+        return None
     roster = pl.get("homeRoster" if local else "awayRoster") or []
     ro = [[indice(r, sexo), r.get("jersey"), int(bool(r.get("isLibero"))), int(bool(r.get("isCaptain")))] for r in roster]
     y, m, d = p["scheduledAt"][:10].split("-")
@@ -87,14 +101,14 @@ props = leer(url.format(1))
 partidos = props["matches"]
 for n in range(2, (props.get("pagination") or {}).get("lastPage", 1) + 1):
     partidos += leer(url.format(n))["matches"]
-nuevos = [fila(p) for p in partidos if p.get("status") == 2 and str(p["id"]) not in conocidos]
+nuevos = [f for f in (fila(p) for p in partidos if p.get("status") == 2 and str(p["id"]) not in conocidos) if f]
 D["matches"] = nuevos + D["matches"]
 
 # 2) partidos y sets jugados de cada jugadora que apareció en un partido nuevo
 for fid in a_refrescar:
     try:
         met = leer(f"https://metrovoley.com.ar/players/{fid}").get("metrics") or {}
-    except urllib.error.HTTPError:  # algunas jugadoras no tienen página pública
+    except Exception:  # algunas jugadoras no tienen página pública
         continue
     j = jugadores[por_fid[fid]]
     j[4], j[5] = met.get("matchesPlayed", j[4]), met.get("setsPlayed", j[5])

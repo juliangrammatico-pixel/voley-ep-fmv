@@ -6,9 +6,18 @@ URL = "https://metrovoley.com.ar/clubs/491/matches?scope=proximos&page={}"
 
 
 def leer(url):
-    time.sleep(1)  # la FMV pide 1 segundo entre pedidos (robots.txt)
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    s = urllib.request.urlopen(req, timeout=30).read().decode("utf-8")
+    for intento in range(4):  # la FMV a veces tarda o corta: reintenta antes de rendirse
+        time.sleep(1 + 5 * intento)  # la FMV pide 1 segundo entre pedidos (robots.txt)
+        try:
+            s = urllib.request.urlopen(req, timeout=60).read().decode("utf-8")
+            break
+        except urllib.error.HTTPError as e:
+            if e.code == 404 or intento == 3:
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if intento == 3:
+                raise
     m = re.search(r'data-page="([^"]*)"', s)
     if not m:
         raise SystemExit("La FMV cambio la pagina: no encuentro data-page")
